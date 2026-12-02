@@ -103,6 +103,14 @@ jobs:
       SQS_QUEUE_URL: ${{ needs.provision.outputs.queue_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Validate SWARM_HOST
+        env:
+          HOST_VALUE: ${{ secrets.SWARM_HOST }}
+        run: |
+          if ! printf '%s' "$HOST_VALUE" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
+            echo "::error::SWARM_HOST debe ser solo la IPv4 publica del manager (ej. 54.12.34.56), sin http://, sin puerto y sin barra final."
+            exit 1
+          fi
       - name: Copy stack file
         uses: appleboy/scp-action@v0.1.7
         with:
