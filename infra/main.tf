@@ -106,7 +106,6 @@ resource "aws_instance" "manager" {
     #!/bin/bash
     dnf install -y docker
     systemctl enable --now docker
-    usermod -aG docker ec2-user || true
     docker swarm init --advertise-addr ${var.swarm_advertise_addr != "" ? var.swarm_advertise_addr : "$(hostname -i)"}
     docker swarm join-token worker
   EOT
@@ -123,7 +122,6 @@ resource "aws_instance" "worker" {
     #!/bin/bash
     dnf install -y docker
     systemctl enable --now docker
-    usermod -aG docker ec2-user || true
   EOT
   tags                   = { Name = "${var.project_name}-worker-${count.index}" }
 }
