@@ -2,6 +2,7 @@ package com.rutalimpia.solicitudes.messaging;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Component;
  * Para pasar a SQS real basta reemplazar esta clase por una que envie el mensaje a la cola.
  */
 @Component
+@ConditionalOnProperty(name = "rutalimpia.publisher.mode", havingValue = "local", matchIfMissing = true)
 public class LocalAsignacionPublisher implements AsignacionPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(LocalAsignacionPublisher.class);

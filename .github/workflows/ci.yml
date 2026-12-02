@@ -1,0 +1,117 @@
+name: RutaLimpia CI/CD
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Modo de ejecución'
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - provision-only
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [eureka-server, ms-auth, ms-flota, ms-rutas, ms-solicitudes, api-gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn -f ${{ matrix.service }}/pom.xml -B test
+
+  docker:
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push images
+        run: |
+          for s in eureka-server ms-auth ms-flota ms-rutas ms-solicitudes api-gateway; do
+            docker build -t ghcr.io/criatop/rutalimpia-$s:${{ github.sha }} $s
+            docker push ghcr.io/criatop/rutalimpia-$s:${{ github.sha }}
+          done
+
+  provision:
+    needs: docker
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      queue_url: ${{ steps.tfout.outputs.queue_url }}
+      manager_public_ip: ${{ steps.tfout.outputs.manager_public_ip }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra fmt -check
+      - run: terraform -chdir=infra init
+      - run: terraform -chdir=infra validate
+      - run: terraform -chdir=infra plan -out=tfplan
+      - run: terraform -chdir=infra apply -auto-approve tfplan
+      - id: tfout
+        run: |
+          echo "queue_url=$(terraform -chdir=infra output -raw queue_url)" >> "$GITHUB_OUTPUT"
+          echo "manager_public_ip=$(terraform -chdir=infra output -raw manager_public_ip)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: provision
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'provision-only' }}
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SQS_QUEUE_URL: ${{ needs.provision.outputs.queue_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy stack file
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SWARM_HOST }}
+          username: ec2-user
+          key: ${{ secrets.SWARM_SSH_KEY }}
+          source: docker-stack.yml
+          target: /home/ec2-user/rutalimpia
+      - name: Deploy stack
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SWARM_HOST }}
+          username: ec2-user
+          key: ${{ secrets.SWARM_SSH_KEY }}
+          envs: SQS_QUEUE_URL
+          script: |
+            cd /home/ec2-user/rutalimpia
+            echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            export IMAGE_TAG=${{ github.sha }}
+            docker stack deploy -c docker-stack.yml rutalimpia
+
+  e2e:
+    needs: deploy
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'provision-only' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install -g newman
+      - run: newman run RutaLimpia.postman_collection.json --env-var gateway=${{ secrets.GATEWAY_URL }}
