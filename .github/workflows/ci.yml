@@ -93,6 +93,17 @@ jobs:
         run: |
           echo "queue_url=$(terraform -chdir=infra output -raw queue_url)" >> "$GITHUB_OUTPUT"
           echo "manager_public_ip=$(terraform -chdir=infra output -raw manager_public_ip)" >> "$GITHUB_OUTPUT"
+      - name: Publicar salidas
+        run: |
+          {
+            echo "### Recursos creados"
+            echo ""
+            echo "- IP publica del manager: \`$(terraform -chdir=infra output -raw manager_public_ip)\`"
+            echo "- IPs publicas de los workers: \`$(terraform -chdir=infra output -json worker_public_ips)\`"
+            echo "- Cola SQS: \`$(terraform -chdir=infra output -raw queue_url)\`"
+            echo ""
+            echo "Copia la IP del manager en el secret SWARM_HOST (solo la IP) y usa http://IP:8080 en GATEWAY_URL."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: provision
