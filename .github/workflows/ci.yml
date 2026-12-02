@@ -139,9 +139,10 @@ jobs:
           envs: SQS_QUEUE_URL
           script: |
             cd /home/ec2-user/rutalimpia
-            echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            sudo usermod -aG docker ec2-user || true
+            echo ${{ secrets.GITHUB_TOKEN }} | sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin
             export IMAGE_TAG=${{ github.sha }}
-            docker stack deploy -c docker-stack.yml rutalimpia
+            sudo --preserve-env=IMAGE_TAG,SQS_QUEUE_URL docker stack deploy -c docker-stack.yml rutalimpia
 
   e2e:
     needs: deploy
