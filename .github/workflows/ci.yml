@@ -137,12 +137,17 @@ jobs:
           username: ec2-user
           key: ${{ secrets.SWARM_SSH_KEY }}
           envs: SQS_QUEUE_URL
+          command_timeout: 25m
           script: |
             cd /home/ec2-user/rutalimpia
             sudo usermod -aG docker ec2-user || true
+            echo "=== Nodos del swarm ==="
+            sudo docker node ls || true
             echo ${{ secrets.GITHUB_TOKEN }} | sudo docker login ghcr.io -u ${{ github.actor }} --password-stdin
             export IMAGE_TAG=${{ github.sha }}
-            sudo --preserve-env=IMAGE_TAG,SQS_QUEUE_URL docker stack deploy -c docker-stack.yml rutalimpia
+            sudo --preserve-env=IMAGE_TAG,SQS_QUEUE_URL docker stack deploy --with-registry-auth -c docker-stack.yml rutalimpia
+            echo "=== Servicios ==="
+            sudo docker stack services rutalimpia || true
 
   e2e:
     needs: deploy
