@@ -28,6 +28,11 @@ variable "key_name" {
   default = "rutalimpia-key"
 }
 
+variable "lambda_role_name" {
+  type    = string
+  default = "LabRole"
+}
+
 variable "swarm_advertise_addr" {
   type    = string
   default = ""
