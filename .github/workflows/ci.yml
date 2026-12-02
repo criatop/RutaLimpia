@@ -65,6 +65,8 @@ jobs:
     needs: docker
     runs-on: ubuntu-latest
     environment: production
+    env:
+      TF_VAR_key_name: ${{ vars.TF_VAR_KEY_NAME || 'rutalimpia-key' }}
     outputs:
       queue_url: ${{ steps.tfout.outputs.queue_url }}
       manager_public_ip: ${{ steps.tfout.outputs.manager_public_ip }}
@@ -76,6 +78,11 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
           aws-region: us-east-1
+      - name: Ensure Terraform state bucket
+        run: |
+          BUCKET=rutalimpia-tfstate-801617763797
+          aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null || \
+          aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
       - uses: hashicorp/setup-terraform@v3
       - run: terraform -chdir=infra fmt -check
       - run: terraform -chdir=infra init

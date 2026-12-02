@@ -8,11 +8,11 @@ data "aws_ami" "amazon_linux" {
 }
 
 resource "aws_sqs_queue" "asignaciones_dlq" {
-  name = "${var.project_name}-asignaciones-dlq"
+  name_prefix = "${var.project_name}-asignaciones-dlq-"
 }
 
 resource "aws_sqs_queue" "asignaciones" {
-  name                       = "${var.project_name}-asignaciones"
+  name_prefix                = "${var.project_name}-asignaciones-"
   visibility_timeout_seconds = 30
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.asignaciones_dlq.arn
