@@ -1,5 +1,4 @@
 version: '3.8'
-name: rutalimpia
 networks:
   rutalimpia-network:
     driver: overlay
@@ -52,7 +51,7 @@ services:
     image: ghcr.io/criatop/rutalimpia-ms-auth:${IMAGE_TAG:-latest}
     environment:
       EUREKA_URL: http://eureka-server:8761/eureka
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/auth_db
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-db:3306/rutalimpia_auth?createDatabaseIfNotExist=true&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
     networks: [rutalimpia-network]
@@ -64,7 +63,7 @@ services:
     image: ghcr.io/criatop/rutalimpia-ms-flota:${IMAGE_TAG:-latest}
     environment:
       EUREKA_URL: http://eureka-server:8761/eureka
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/flota_db
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-db:3306/rutalimpia_flota?createDatabaseIfNotExist=true&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
     networks: [rutalimpia-network]
@@ -76,7 +75,7 @@ services:
     image: ghcr.io/criatop/rutalimpia-ms-rutas:${IMAGE_TAG:-latest}
     environment:
       EUREKA_URL: http://eureka-server:8761/eureka
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/rutas_db
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-db:3306/rutalimpia_rutas?createDatabaseIfNotExist=true&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
     networks: [rutalimpia-network]
@@ -90,7 +89,7 @@ services:
       EUREKA_URL: http://eureka-server:8761/eureka
       FLOTA_URL: http://ms-flota
       RUTAS_URL: http://ms-rutas
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/solicitudes_db
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql-db:3306/rutalimpia_solicitudes?createDatabaseIfNotExist=true&serverTimezone=UTC"
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
       PUBLISHER_MODE: sqs
