@@ -32,7 +32,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - run: mvn -f ${{ matrix.service }}/pom.xml -B test
+      - run: mvn -s .github/maven-settings.xml -f ${{ matrix.service }}/pom.xml -B test
 
   docker:
     needs: build-test
@@ -47,7 +47,7 @@ jobs:
       - name: Build jars
         run: |
           for s in eureka-server ms-auth ms-flota ms-rutas ms-solicitudes api-gateway; do
-            mvn -f $s/pom.xml -B -DskipTests package
+            mvn -s .github/maven-settings.xml -f $s/pom.xml -B -DskipTests package
           done
       - uses: docker/login-action@v3
         with:
