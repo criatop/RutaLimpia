@@ -8,11 +8,11 @@ data "aws_ami" "amazon_linux" {
 }
 
 resource "aws_sqs_queue" "asignaciones_dlq" {
-  name = "${var.project_name}-asignaciones-dlq"
+  name_prefix = "${var.project_name}-asignaciones-dlq-"
 }
 
 resource "aws_sqs_queue" "asignaciones" {
-  name                       = "${var.project_name}-asignaciones"
+  name_prefix                = "${var.project_name}-asignaciones-"
   visibility_timeout_seconds = 30
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.asignaciones_dlq.arn
@@ -26,32 +26,13 @@ data "archive_file" "lambda_zip" {
   output_path = "${path.module}/lambda.zip"
 }
 
-resource "aws_iam_role" "lambda_role" {
-  name = "${var.project_name}-lambda-role"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Action    = "sts:AssumeRole"
-      Effect    = "Allow"
-      Principal = { Service = "lambda.amazonaws.com" }
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "lambda_policy" {
-  role = aws_iam_role.lambda_role.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], Resource = "*" },
-      { Effect = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], Resource = aws_sqs_queue.asignaciones.arn }
-    ]
-  })
+data "aws_iam_role" "lambda_role" {
+  name = var.lambda_role_name
 }
 
 resource "aws_lambda_function" "asignaciones" {
   function_name    = "${var.project_name}-asignaciones"
-  role             = aws_iam_role.lambda_role.arn
+  role             = data.aws_iam_role.lambda_role.arn
   runtime          = "python3.12"
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.lambda_zip.output_path
@@ -69,8 +50,14 @@ resource "aws_lambda_permission" "sqs" {
   source_arn    = aws_sqs_queue.asignaciones.arn
 }
 
+resource "aws_lambda_event_source_mapping" "sqs" {
+  event_source_arn = aws_sqs_queue.asignaciones.arn
+  function_name    = aws_lambda_function.asignaciones.arn
+  batch_size       = 10
+}
+
 resource "aws_security_group" "swarm" {
-  name = "${var.project_name}-swarm"
+  name_prefix = "${var.project_name}-swarm-"
   ingress {
     from_port   = 22
     to_port     = 22
