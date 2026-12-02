@@ -9,7 +9,7 @@ Solicitudes de retiro. Registra la solicitud al instante (folio) y la asignacion
 
 ## Clonar y ejecutar
 ```bash
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/criatop/RutaLimpia.git
 cd ms-solicitudes
 
 # (opcional) credenciales de BD; por defecto root / root
@@ -60,3 +60,6 @@ config/      -> configuracion y datos iniciales
 Este servicio se registra en Eureka como `ms-solicitudes`. Levanta primero `eureka-server` (http://localhost:8761).
 Para ejecutarlo sin Eureka: `export EUREKA_ENABLED=false`.
 En produccion se accede a traves del `api-gateway` (http://localhost:8080).
+
+Clonar desde la raíz del repo; para ejecutar este servicio, entrar con `cd ms-solicitudes`.
+Ver el orden de arranque en el README raíz.

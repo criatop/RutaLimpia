@@ -9,7 +9,7 @@ los clientes llaman solo al puerto 8080 y el gateway enruta a cada microservicio
 
 ## Clonar y ejecutar
 ```bash
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/criatop/RutaLimpia.git
 cd api-gateway
 mvn clean install
 mvn spring-boot:run        # http://localhost:8080
@@ -25,3 +25,6 @@ O con el JAR: `mvn clean package && java -jar target/api-gateway-1.0.0.jar`
 | /rutas/** | ms-rutas |
 
 Ejemplo: `POST http://localhost:8080/solicitudes` llega a `ms-solicitudes` sin conocer su puerto.
+
+Clonar desde la raíz del repo; para ejecutar este servicio, entrar con `cd api-gateway`.
+Ver el orden de arranque en el README raíz.
