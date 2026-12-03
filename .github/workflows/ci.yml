@@ -159,8 +159,22 @@ jobs:
           printf '%s\n' "${{ secrets.SWARM_SSH_KEY }}" | tr -d '\r' > key.pem
           chmod 600 key.pem
           SSH_OPTS="-i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o BatchMode=yes"
-          TOKEN=$(ssh $SSH_OPTS ec2-user@"${SWARM_TARGET}" "sudo docker swarm join-token -q worker")
-          echo "Token de worker obtenido del manager."
+          TOKEN=""
+          for i in $(seq 1 40); do
+            TOKEN=$(ssh $SSH_OPTS ec2-user@"${SWARM_TARGET}" "sudo docker swarm join-token -q worker" 2>/dev/null || true)
+            if [ -n "$TOKEN" ]; then
+              echo "Token de worker obtenido del manager."
+              break
+            fi
+            echo "Esperando al swarm del manager ($i/40)"
+            sleep 10
+          done
+          if [ -z "$TOKEN" ]; then
+            echo "::error::El manager no expuso el token del swarm; docker o swarm init no estan listos."
+            rm -f key.pem
+            exit 1
+          fi
+          FAILED=""
           for ip in $(echo "$WORKER_IPS" | jq -r '.[]'); do
             echo "--- Worker $ip"
             for i in $(seq 1 24); do
@@ -168,14 +182,28 @@ jobs:
               echo "Esperando SSH en $ip ($i/24)"
               sleep 10
             done
+            for i in $(seq 1 24); do
+              ssh $SSH_OPTS ec2-user@"$ip" "sudo docker info >/dev/null 2>&1" && break
+              echo "Esperando Docker en $ip ($i/24)"
+              sleep 10
+            done
             STATE=$(ssh $SSH_OPTS ec2-user@"$ip" "sudo docker info --format '{{.Swarm.LocalNodeState}}'" 2>/dev/null || echo unknown)
             if [ "$STATE" = "active" ]; then
               echo "$ip ya pertenece al swarm."
               continue
             fi
-            ssh $SSH_OPTS ec2-user@"$ip" "sudo docker swarm join --token ${TOKEN} ${MANAGER_PRIVATE_IP}:2377" || echo "::warning::No se pudo unir $ip al swarm"
+            if ssh $SSH_OPTS ec2-user@"$ip" "sudo docker swarm join --token ${TOKEN} ${MANAGER_PRIVATE_IP}:2377"; then
+              echo "$ip unido al swarm."
+            else
+              echo "::error::No se pudo unir $ip al swarm"
+              FAILED="$ip"
+            fi
           done
           rm -f key.pem
+          if [ -n "$FAILED" ]; then
+            echo "::error::Workers sin unir: $FAILED"
+            exit 1
+          fi
       - name: Deploy stack
         uses: appleboy/ssh-action@v1.0.3
         with:
