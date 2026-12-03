@@ -56,6 +56,10 @@ resource "aws_lambda_event_source_mapping" "sqs" {
   batch_size       = 10
 }
 
+data "aws_vpc" "default" {
+  default = true
+}
+
 resource "aws_security_group" "swarm" {
   name_prefix = "${var.project_name}-swarm-"
   ingress {
@@ -70,7 +74,7 @@ resource "aws_security_group" "swarm" {
       from_port   = ingress.value
       to_port     = ingress.value
       protocol    = "tcp"
-      cidr_blocks = ["10.0.0.0/8"]
+      cidr_blocks = [data.aws_vpc.default.cidr_block]
     }
   }
   dynamic "ingress" {
@@ -79,7 +83,7 @@ resource "aws_security_group" "swarm" {
       from_port   = ingress.value
       to_port     = ingress.value
       protocol    = "udp"
-      cidr_blocks = ["10.0.0.0/8"]
+      cidr_blocks = [data.aws_vpc.default.cidr_block]
     }
   }
   ingress {

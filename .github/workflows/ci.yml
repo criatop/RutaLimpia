@@ -123,6 +123,18 @@ jobs:
             echo "::error::SWARM_HOST debe ser solo la IPv4 publica del manager (ej. 54.12.34.56), sin http://, sin puerto y sin barra final."
             exit 1
           fi
+      - name: Wait for manager SSH
+        run: |
+          for i in $(seq 1 60); do
+            if timeout 5 bash -c "cat < /dev/null > /dev/tcp/${SWARM_TARGET}/22" 2>/dev/null; then
+              echo "Manager accesible en ${SWARM_TARGET}:22"
+              exit 0
+            fi
+            echo "Esperando manager... ($i/60)"
+            sleep 10
+          done
+          echo "::error::No se pudo conectar a ${SWARM_TARGET}:22"
+          exit 1
       - name: Copy stack file
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -141,6 +153,11 @@ jobs:
           command_timeout: 25m
           script: |
             cd /home/ec2-user/rutalimpia
+            for i in $(seq 1 40); do
+              sudo docker info >/dev/null 2>&1 && break
+              echo "Esperando Docker en el manager... ($i/40)"
+              sleep 10
+            done
             sudo usermod -aG docker ec2-user || true
             echo "=== Nodos del swarm ==="
             sudo docker node ls || true
