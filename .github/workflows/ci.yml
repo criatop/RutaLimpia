@@ -70,6 +70,8 @@ jobs:
     outputs:
       queue_url: ${{ steps.tfout.outputs.queue_url }}
       manager_public_ip: ${{ steps.tfout.outputs.manager_public_ip }}
+      manager_private_ip: ${{ steps.tfout.outputs.manager_private_ip }}
+      worker_public_ips: ${{ steps.tfout.outputs.worker_public_ips }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -93,16 +95,21 @@ jobs:
         run: |
           echo "queue_url=$(terraform -chdir=infra output -raw queue_url)" >> "$GITHUB_OUTPUT"
           echo "manager_public_ip=$(terraform -chdir=infra output -raw manager_public_ip)" >> "$GITHUB_OUTPUT"
+          echo "manager_private_ip=$(terraform -chdir=infra output -raw manager_private_ip)" >> "$GITHUB_OUTPUT"
+          echo "worker_public_ips=$(terraform -chdir=infra output -json worker_public_ips)" >> "$GITHUB_OUTPUT"
       - name: Publicar salidas
         run: |
           {
             echo "### Recursos creados"
             echo ""
             echo "- IP publica del manager: \`$(terraform -chdir=infra output -raw manager_public_ip)\`"
+            echo "- IP privada del manager: \`$(terraform -chdir=infra output -raw manager_private_ip)\`"
             echo "- IPs publicas de los workers: \`$(terraform -chdir=infra output -json worker_public_ips)\`"
+            echo "- IPs privadas de los workers: \`$(terraform -chdir=infra output -json worker_private_ips)\`"
             echo "- Cola SQS: \`$(terraform -chdir=infra output -raw queue_url)\`"
             echo ""
-            echo "Copia la IP del manager en el secret SWARM_HOST (solo la IP) y usa http://IP:8080 en GATEWAY_URL."
+            echo "Para unir cada worker: \`sudo docker swarm join --token <TOKEN> <IP_PRIVADA_MANAGER>:2377\`"
+            echo "El token se obtiene en el manager con: \`sudo docker swarm join-token worker\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
@@ -112,34 +119,106 @@ jobs:
     environment: production
     env:
       SQS_QUEUE_URL: ${{ needs.provision.outputs.queue_url }}
+      SWARM_TARGET: ${{ needs.provision.outputs.manager_public_ip || secrets.SWARM_HOST }}
     steps:
       - uses: actions/checkout@v4
       - name: Validate SWARM_HOST
         env:
-          HOST_VALUE: ${{ secrets.SWARM_HOST }}
+          HOST_VALUE: ${{ env.SWARM_TARGET }}
         run: |
           if ! printf '%s' "$HOST_VALUE" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
             echo "::error::SWARM_HOST debe ser solo la IPv4 publica del manager (ej. 54.12.34.56), sin http://, sin puerto y sin barra final."
             exit 1
           fi
+      - name: Wait for manager SSH
+        run: |
+          for i in $(seq 1 60); do
+            if timeout 5 bash -c "cat < /dev/null > /dev/tcp/${SWARM_TARGET}/22" 2>/dev/null; then
+              echo "Manager accesible en ${SWARM_TARGET}:22"
+              exit 0
+            fi
+            echo "Esperando manager... ($i/60)"
+            sleep 10
+          done
+          echo "::error::No se pudo conectar a ${SWARM_TARGET}:22"
+          exit 1
       - name: Copy stack file
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: ${{ secrets.SWARM_HOST }}
+          host: ${{ env.SWARM_TARGET }}
           username: ec2-user
           key: ${{ secrets.SWARM_SSH_KEY }}
           source: docker-stack.yml
           target: /home/ec2-user/rutalimpia
+      - name: Join workers to swarm
+        env:
+          WORKER_IPS: ${{ needs.provision.outputs.worker_public_ips }}
+          MANAGER_PRIVATE_IP: ${{ needs.provision.outputs.manager_private_ip }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "${{ secrets.SWARM_SSH_KEY }}" | tr -d '\r' > key.pem
+          chmod 600 key.pem
+          SSH_OPTS="-i key.pem -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o BatchMode=yes"
+          TOKEN=""
+          for i in $(seq 1 40); do
+            TOKEN=$(ssh $SSH_OPTS ec2-user@"${SWARM_TARGET}" "sudo docker swarm join-token -q worker" 2>/dev/null || true)
+            if [ -n "$TOKEN" ]; then
+              echo "Token de worker obtenido del manager."
+              break
+            fi
+            echo "Esperando al swarm del manager ($i/40)"
+            sleep 10
+          done
+          if [ -z "$TOKEN" ]; then
+            echo "::error::El manager no expuso el token del swarm; docker o swarm init no estan listos."
+            rm -f key.pem
+            exit 1
+          fi
+          FAILED=""
+          for ip in $(echo "$WORKER_IPS" | jq -r '.[]'); do
+            echo "--- Worker $ip"
+            for i in $(seq 1 24); do
+              ssh $SSH_OPTS ec2-user@"$ip" true 2>/dev/null && break
+              echo "Esperando SSH en $ip ($i/24)"
+              sleep 10
+            done
+            for i in $(seq 1 24); do
+              ssh $SSH_OPTS ec2-user@"$ip" "sudo docker info >/dev/null 2>&1" && break
+              echo "Esperando Docker en $ip ($i/24)"
+              sleep 10
+            done
+            STATE=$(ssh $SSH_OPTS ec2-user@"$ip" "sudo docker info --format '{{.Swarm.LocalNodeState}}'" 2>/dev/null || echo unknown)
+            if [ "$STATE" = "active" ]; then
+              echo "$ip ya pertenece al swarm."
+              continue
+            fi
+            if ssh $SSH_OPTS ec2-user@"$ip" "sudo docker swarm join --token ${TOKEN} ${MANAGER_PRIVATE_IP}:2377"; then
+              echo "$ip unido al swarm."
+            else
+              echo "::error::No se pudo unir $ip al swarm"
+              FAILED="$ip"
+            fi
+          done
+          rm -f key.pem
+          if [ -n "$FAILED" ]; then
+            echo "::error::Workers sin unir: $FAILED"
+            exit 1
+          fi
       - name: Deploy stack
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ secrets.SWARM_HOST }}
+          host: ${{ env.SWARM_TARGET }}
           username: ec2-user
           key: ${{ secrets.SWARM_SSH_KEY }}
           envs: SQS_QUEUE_URL
           command_timeout: 25m
           script: |
             cd /home/ec2-user/rutalimpia
+            for i in $(seq 1 40); do
+              sudo docker info >/dev/null 2>&1 && break
+              echo "Esperando Docker en el manager... ($i/40)"
+              sleep 10
+            done
             sudo usermod -aG docker ec2-user || true
             echo "=== Nodos del swarm ==="
             sudo docker node ls || true
@@ -150,10 +229,25 @@ jobs:
             sudo docker stack services rutalimpia || true
 
   e2e:
-    needs: deploy
+    needs: [provision, deploy]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'provision-only' }}
     runs-on: ubuntu-latest
+    env:
+      GATEWAY: ${{ needs.provision.outputs.manager_public_ip && format('http://{0}:8080', needs.provision.outputs.manager_public_ip) || secrets.GATEWAY_URL }}
     steps:
       - uses: actions/checkout@v4
       - run: npm install -g newman
-      - run: newman run RutaLimpia.postman_collection.json --env-var gateway=${{ secrets.GATEWAY_URL }}
+      - name: Wait for gateway
+        run: |
+          for i in $(seq 1 72); do
+            CODE=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "${GATEWAY}/auth/validate" || true)
+            if [ -n "$CODE" ] && [ "$CODE" != "000" ]; then
+              echo "Gateway responde HTTP $CODE en ${GATEWAY}"
+              exit 0
+            fi
+            echo "Esperando gateway en ${GATEWAY} ($i/72)"
+            sleep 10
+          done
+          echo "::error::El gateway no respondio en 12 minutos"
+          exit 1
+      - run: newman run RutaLimpia.postman_collection.json --env-var gateway=${GATEWAY}
