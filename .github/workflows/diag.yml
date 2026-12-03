@@ -1,0 +1,52 @@
+name: Diagnostico Swarm
+
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: IP publica del manager
+        required: true
+        default: 34.229.20.133
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recolectar estado del swarm
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ inputs.host }}
+          username: ec2-user
+          key: ${{ secrets.SWARM_SSH_KEY }}
+          timeout: 60s
+          command_timeout: 15m
+          script: |
+            set +e
+            echo "=== DATE ==="
+            date -u
+            echo "=== NODOS ==="
+            sudo docker node ls
+            echo "=== SERVICIOS ==="
+            sudo docker service ls
+            echo "=== PS MYSQL ==="
+            sudo docker service ps rutalimpia_mysql-db --no-trunc
+            echo "=== PS MS-AUTH ==="
+            sudo docker service ps rutalimpia_ms-auth --no-trunc
+            echo "=== INSPECCION MYSQL ENV ==="
+            sudo docker service inspect rutalimpia_mysql-db --format '{{json .Spec.TaskTemplate.ContainerSpec.Env}}'
+            echo "=== LOGS MYSQL ==="
+            sudo docker service logs rutalimpia_mysql-db --tail 40 2>&1
+            echo "=== LOGS MS-AUTH ==="
+            sudo docker service logs rutalimpia_ms-auth --tail 80 2>&1
+            echo "=== MEMORIA Y DISCO ==="
+            free -m
+            df -h /
+            echo "=== AUTH LOCAL ==="
+            curl -s -o /dev/null -w 'validate:%{http_code}\n' -m 10 http://localhost:8080/auth/validate
+            curl -s -m 45 -o /tmp/reg.txt -w 'register:%{http_code}\n' \
+              -H 'Content-Type: application/json' \
+              -d '{"nombre":"Diag","email":"diag@example.com","password":"password123","rol":"VECINO","camionId":null}' \
+              http://localhost:8080/auth/register
+            head -c 500 /tmp/reg.txt
+            echo ""
+            echo "=== FIN ==="
