@@ -99,10 +99,13 @@ jobs:
             echo "### Recursos creados"
             echo ""
             echo "- IP publica del manager: \`$(terraform -chdir=infra output -raw manager_public_ip)\`"
+            echo "- IP privada del manager: \`$(terraform -chdir=infra output -raw manager_private_ip)\`"
             echo "- IPs publicas de los workers: \`$(terraform -chdir=infra output -json worker_public_ips)\`"
+            echo "- IPs privadas de los workers: \`$(terraform -chdir=infra output -json worker_private_ips)\`"
             echo "- Cola SQS: \`$(terraform -chdir=infra output -raw queue_url)\`"
             echo ""
-            echo "Copia la IP del manager en el secret SWARM_HOST (solo la IP) y usa http://IP:8080 en GATEWAY_URL."
+            echo "Para unir cada worker: \`sudo docker swarm join --token <TOKEN> <IP_PRIVADA_MANAGER>:2377\`"
+            echo "El token se obtiene en el manager con: \`sudo docker swarm join-token worker\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
