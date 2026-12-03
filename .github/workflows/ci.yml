@@ -83,8 +83,12 @@ jobs:
       - name: Ensure Terraform state bucket
         run: |
           BUCKET=rutalimpia-tfstate-801617763797
-          aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null || \
-          aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
+          if aws s3api head-object --bucket "$BUCKET" --key ep3/terraform.tfstate >/dev/null 2>&1; then
+            echo "Estado remoto accesible en s3://$BUCKET/ep3/terraform.tfstate"
+          else
+            aws s3api create-bucket --bucket "$BUCKET" --region us-east-1 \
+              || echo "::warning::No se pudo crear el bucket (puede existir ya o faltar permisos); Terraform intentara usarlo igual"
+          fi
       - uses: hashicorp/setup-terraform@v3
       - run: terraform -chdir=infra fmt -check
       - run: terraform -chdir=infra init
