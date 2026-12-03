@@ -5,11 +5,20 @@ on:
     inputs:
       host:
         description: IP publica del manager
-        required: true
+        required: false
         default: 34.229.20.133
+      reset:
+        description: Destruir y recrear la infraestructura desde cero
+        required: true
+        default: "no"
+        type: choice
+        options:
+          - "no"
+          - "si"
 
 jobs:
   diag:
+    if: inputs.reset != 'si'
     runs-on: ubuntu-latest
     steps:
       - name: Recolectar estado del swarm
@@ -79,3 +88,58 @@ jobs:
           aws s3api list-buckets --query 'Buckets[].Name' 2>&1
           echo "=== instancias existentes ==="
           aws ec2 describe-instances --filters 'Name=instance-state-name,Values=running' --query 'Reservations[].Instances[].{id:InstanceId,type:InstanceType,ip:PublicIpAddress,name:Tags[?Key==`Name`]|[0].Value}' --output table 2>&1
+
+  reset:
+    if: inputs.reset == 'si'
+    runs-on: ubuntu-latest
+    env:
+      TF_VAR_key_name: ${{ vars.TF_VAR_KEY_NAME || 'rutalimpia-key' }}
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+      - uses: hashicorp/setup-terraform@v3
+      - name: Destruir lo que Terraform conoce
+        run: |
+          set +e
+          terraform -chdir=infra init -input=false
+          for n in 1 2; do
+            echo "=== destroy intento $n ==="
+            terraform -chdir=infra destroy -auto-approve -input=false 2>&1 | tail -30
+          done
+      - name: Terminar instancias huerfanas
+        run: |
+          set -e
+          IDS=$(aws ec2 describe-instances \
+            --filters 'Name=instance-state-name,Values=pending,running,stopping,stopped' \
+                      'Name=tag:Name,Values=rutalimpia-*' \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [ -n "$IDS" ]; then
+            echo "Terminando: $IDS"
+            aws ec2 terminate-instances --instance-ids $IDS >/dev/null
+          else
+            echo "Sin instancias rutalimpia-* pendientes"
+          fi
+      - name: Esperar terminacion
+        run: |
+          set -e
+          for i in $(seq 1 36); do
+            N=$(aws ec2 describe-instances \
+              --filters 'Name=instance-state-name,Values=pending,running,stopping,stopped' \
+                        'Name=tag:Name,Values=rutalimpia-*' \
+              --query 'length(Reservations[].Instances[])' --output text)
+            echo "vivas=$N ($i/36)"
+            [ "$N" = "0" ] && break
+            sleep 10
+          done
+      - name: Recrear infraestructura limpia
+        run: |
+          set -e
+          terraform -chdir=infra apply -auto-approve -input=false 2>&1 | tail -30
+          echo "=== salidas ==="
+          terraform -chdir=infra output
