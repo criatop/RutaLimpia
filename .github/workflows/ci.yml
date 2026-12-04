@@ -231,6 +231,20 @@ jobs:
             sudo --preserve-env=IMAGE_TAG,SQS_QUEUE_URL docker stack deploy --with-registry-auth -c docker-stack.yml rutalimpia
             echo "=== Servicios ==="
             sudo docker stack services rutalimpia || true
+            echo "=== Esperando convergencia de replicas ==="
+            for i in $(seq 1 60); do
+              STATUS=$(sudo docker service ls --format '{{.Name}} {{.Replicas}}' 2>/dev/null || true)
+              echo "$STATUS"
+              BAD=$(echo "$STATUS" | awk 'NF==2 { split($2, a, "/"); if (a[1]+0 != a[2]+0) print $1 }')
+              if [ -n "$STATUS" ] && [ -z "$BAD" ]; then
+                echo "Todas las replicas estan arriba."
+                exit 0
+              fi
+              echo "Pendientes: $(echo "$BAD" | tr '\n' ' ') ($i/60)"
+              sleep 10
+            done
+            echo "::error::Los servicios no alcanzaron sus replicas en 10 minutos"
+            exit 1
 
   e2e:
     needs: [provision, deploy]
@@ -243,15 +257,15 @@ jobs:
       - run: npm install -g newman
       - name: Wait for gateway
         run: |
-          for i in $(seq 1 72); do
+          for i in $(seq 1 90); do
             CODE=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "${GATEWAY}/auth/validate" || true)
-            if [ -n "$CODE" ] && [ "$CODE" != "000" ]; then
-              echo "Gateway responde HTTP $CODE en ${GATEWAY}"
+            if [ -n "$CODE" ] && [ "$CODE" != "000" ] && [ "$CODE" != "503" ]; then
+              echo "Gateway y ms-auth responden HTTP $CODE en ${GATEWAY}"
               exit 0
             fi
-            echo "Esperando gateway en ${GATEWAY} ($i/72)"
+            echo "Esperando que ms-auth responda (HTTP ${CODE:-sin respuesta}) ($i/90)"
             sleep 10
           done
-          echo "::error::El gateway no respondio en 12 minutos"
+          echo "::error::El gateway no enruto a ms-auth en 15 minutos (503 = sin instancia en Eureka)"
           exit 1
       - run: newman run RutaLimpia.postman_collection.json --env-var gateway=${GATEWAY}
