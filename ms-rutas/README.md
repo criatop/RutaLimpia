@@ -51,7 +51,6 @@ repository/  -> acceso a datos (Spring Data JPA)
 model/       -> entidades JPA
 dto/         -> objetos de entrada/salida
 exception/   -> manejo global de errores
-config/      -> configuracion y datos iniciales
 ```
 
 ## Service discovery (Eureka)

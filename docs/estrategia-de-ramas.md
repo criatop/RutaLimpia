@@ -10,4 +10,4 @@ Reglas:
 - No se hace push directo a `main`.
 - Toda feature se integra mediante PR a `develop`, y `develop` se integra a `main` cuando la versión esté lista.
 
-Estado de este trabajo: se crearon `develop` desde `main` y `feature/documentacion-ep3` desde `develop`, ambas desde el commit `d43f32e`. Los cambios quedan en el árbol de trabajo sin commits y sin push.
+Estado actual: existen `main`, `develop`, `feature/*` y `hotfix/*`. El trabajo normal va por PR a `develop`, y `develop` se integra a `main`.

@@ -54,6 +54,7 @@ model/       -> entidades JPA
 dto/         -> objetos de entrada/salida
 exception/   -> manejo global de errores
 config/      -> configuracion y datos iniciales
+messaging/   -> publicacion de asignaciones (local / SQS)
 ```
 
 ## Service discovery (Eureka)

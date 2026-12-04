@@ -5,3 +5,20 @@ target/
 .vscode/
 .DS_Store
 .mvn/
+
+# Python
+__pycache__/
+*.pyc
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+tfplan
+
+# Secretos / entorno
+.env
+key.pem
+
+# Artefacto generado por join-files.py
+myfiles.txt
