@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import handler
 
@@ -25,7 +25,7 @@ class HandlerTest(unittest.TestCase):
         response = MagicMock()
         response.__enter__ = lambda self: self
         response.__exit__ = lambda self, *args: False
-        with patch.dict("os.environ", {"SOLICITUDES_URL": "http://ms-solicitudes/asignaciones"}),              patch("urllib.request.urlopen", return_value=response) as opener:
+        with patch.dict("os.environ", {"SOLICITUDES_URL": "http://ms-solicitudes/asignaciones"}), patch("urllib.request.urlopen", return_value=response) as opener:
             result = handler.lambda_handler(event, None)
         self.assertEqual(result["batchItemFailures"], [])
         opener.assert_called_once()
